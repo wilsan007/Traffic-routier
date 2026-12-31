@@ -23,7 +23,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: npm ci --workspace=apps/api
+        run: npm ci --workspace=apps/api --legacy-peer-deps
+        working-directory: ${{ github.workspace }}
 
       - name: Generate Prisma client
         run: npx prisma generate
@@ -32,7 +33,7 @@ jobs:
         run: npm run build
 
       - name: Test
-        run: npm test --passWithNoTests
+        run: npm test -- --passWithNoTests
 
   ml:
     name: ML - Lint, Build & Test
@@ -77,7 +78,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: npm ci --workspace=apps/web
+        run: npm ci --workspace=apps/web --legacy-peer-deps
+        working-directory: ${{ github.workspace }}
 
       - name: Build
         run: npm run build

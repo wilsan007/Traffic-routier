@@ -163,28 +163,39 @@ export class AuthService {
 
   /**
    * Crée ou met à jour le profil local correspondant à un utilisateur
-   * Supabase. Le rôle est lu depuis les métadonnées Supabase
-   * (`app_metadata.role` puis `user_metadata.role`), OFFICER par défaut.
+   * Supabase. Le rôle provient uniquement de `app_metadata.role`, réservé à
+   * l'administration. S'il est absent ou inconnu, le rôle local est conservé
+   * (OFFICER pour un nouveau compte). Un compte désactivé est renvoyé tel
+   * quel : `login` le refuse.
    */
   private async syncSupabaseUser(
     supabaseUser: SupabaseAuthUser,
-    email: string,
+    typedEmail: string,
   ): Promise<User> {
+    // Supabase ignore la casse de l'e-mail : on part de son adresse, pas de la
+    // saisie, pour toujours retrouver le même profil local.
+    const email = supabaseUser.email || typedEmail;
+    const role = this.mapRole(supabaseUser.app_metadata?.['role']);
+
+    const existing = await this.findLocalProfile(email);
+    if (existing) {
+      if (!existing.active || !role || role === existing.role) return existing;
+      return this.prisma.user.update({ where: { id: existing.id }, data: { role } });
+    }
+
+    // Données descriptives uniquement : jamais de droits issus de user_metadata.
     const meta = {
       ...(supabaseUser.user_metadata ?? {}),
       ...(supabaseUser.app_metadata ?? {}),
     };
-
-    const role = this.mapRole(meta['role']);
     const { firstName, lastName } = this.deriveName(meta, email);
     const badgeNumber =
       typeof meta['badge_number'] === 'string' ? (meta['badge_number'] as string) : undefined;
 
     return this.prisma.user.upsert({
       where: { email },
-      // À la connexion suivante on rafraîchit le rôle depuis Supabase (source
-      // de vérité) mais on ne touche pas au passwordHash local.
-      update: { role, active: true },
+      // Profil créé entre-temps par une connexion simultanée : ne rien changer.
+      update: {},
       create: {
         email,
         // Le mot de passe est géré par Supabase : on stocke un hash aléatoire
@@ -192,10 +203,26 @@ export class AuthService {
         passwordHash: await argon2.hash(randomBytes(24).toString('hex')),
         firstName,
         lastName,
-        role,
+        role: role ?? Role.OFFICER,
         ...(badgeNumber ? { badgeNumber } : {}),
       },
     });
+  }
+
+  /**
+   * Profil local d'une adresse, sans tenir compte de la casse. Si plusieurs
+   * profils ne diffèrent que par la casse, un profil désactivé l'emporte.
+   */
+  private async findLocalProfile(email: string): Promise<User | undefined> {
+    const matches = await this.prisma.user.findMany({
+      where: { email: { equals: email, mode: 'insensitive' } },
+    });
+    // Le mode insensible repose sur ILIKE, où « _ » et « % » sont des jokers :
+    // on revérifie l'égalité.
+    const profiles = matches.filter((u) => u.email.toLowerCase() === email.toLowerCase());
+    return (
+      profiles.find((u) => !u.active) ?? profiles.find((u) => u.email === email) ?? profiles[0]
+    );
   }
 
   /** Repli : vérification contre la table User locale (argon2). */
@@ -212,14 +239,14 @@ export class AuthService {
     return passwordValid ? user : null;
   }
 
-  private mapRole(raw: unknown): Role {
+  private mapRole(raw: unknown): Role | undefined {
     if (typeof raw === 'string') {
       const upper = raw.toUpperCase();
       if ((Object.values(Role) as string[]).includes(upper)) {
         return upper as Role;
       }
     }
-    return Role.OFFICER;
+    return undefined;
   }
 
   private deriveName(

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { assertAccessToken } from '../auth/access-token';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -30,7 +31,7 @@ export class AlertsGateway implements OnGatewayConnection {
       (client.handshake.auth?.token as string) ||
       (client.handshake.query?.token as string);
     try {
-      this.jwtService.verify(token);
+      assertAccessToken(this.jwtService.verify(token));
     } catch {
       this.logger.warn(`Connexion websocket refusée (token invalide): ${client.id}`);
       client.disconnect(true);
