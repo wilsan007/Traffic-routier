@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { assertAccessToken } from '../auth/access-token';
 import {
   OnGatewayConnection,
   WebSocketGateway,
@@ -24,6 +25,7 @@ export class OpsGateway implements OnGatewayConnection {
       (client.handshake.query?.token as string);
     try {
       const payload = this.jwtService.verify(token);
+      assertAccessToken(payload);
       client.data.userId = payload.sub;
     } catch {
       this.logger.warn(`Connexion ops refusée: ${client.id}`);

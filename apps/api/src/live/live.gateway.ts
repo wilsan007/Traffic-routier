@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { assertAccessToken } from '../auth/access-token';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -49,6 +50,7 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
       (client.handshake.query?.token as string);
     try {
       const payload = this.jwtService.verify(token);
+      assertAccessToken(payload);
       client.data.userId = payload.sub;
       client.data.role = payload.role;
     } catch {
